@@ -1,0 +1,65 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+    "admins": {
+      "$uid": {
+        ".read": "auth != null && auth.uid === $uid"
+      }
+    },
+    "store_status": {
+      ".read": true,
+      ".write": "auth != null && root.child('admins').child(auth.uid).exists()",
+      ".validate": "newData.child('open').isBoolean()"
+    },
+    "orders": {
+      ".read": "auth != null && root.child('admins').child(auth.uid).exists()",
+      "$order": {
+        ".write": "(auth != null && root.child('admins').child(auth.uid).exists()) || (!data.exists() && newData.child('status').val() === 'pending' && newData.child('id').val() === $order && !newData.child('deliveryFee').exists())",
+        ".validate": "$order.matches(/^order_[0-9]+$/)",
+        "id": {
+          ".validate": "newData.isString() && newData.val().length <= 40"
+        },
+        "name": {
+          ".validate": "newData.isString() && newData.val().length <= 200"
+        },
+        "phone": {
+          ".validate": "newData.isString() && newData.val().length <= 60"
+        },
+        "email": {
+          ".validate": "newData.isString() && newData.val().length <= 320"
+        },
+        "type": {
+          ".validate": "newData.isString() && newData.val().length <= 1000"
+        },
+        "time": {
+          ".validate": "newData.isString() && newData.val().length <= 200"
+        },
+        "items": {
+          ".validate": "newData.isString() && newData.val().length <= 10000"
+        },
+        "notes": {
+          ".validate": "newData.isString() && newData.val().length <= 5000"
+        },
+        "total": {
+          ".validate": "newData.isString() && newData.val().length <= 40"
+        },
+        "payment": {
+          ".validate": "newData.isString() && newData.val().length <= 100"
+        },
+        "created": {
+          ".validate": "newData.isString() && newData.val().length <= 100"
+        },
+        "status": {
+          ".validate": "newData.val().matches(/^(pending|confirmed|ready|cancelled)$/)"
+        },
+        "deliveryFee": {
+          ".validate": "newData.isNumber() && newData.val() >= 0"
+        },
+        "$other": {
+          ".validate": false
+        }
+      }
+    }
+  }
+}

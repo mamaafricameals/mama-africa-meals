@@ -8,6 +8,7 @@
 <script src="https://cdn.jsdelivr.net/npm/@emailjs/browser@4/dist/email.min.js"></script>
 <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-database-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-auth-compat.js"></script>
 <style>
 * { margin: 0; padding: 0; box-sizing: border-box; }
 body { font-family: 'Lato', sans-serif; background: #FDF6EC; color: #2C1A00; min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 20px; }
@@ -22,6 +23,7 @@ body { font-family: 'Lato', sans-serif; background: #FDF6EC; color: #2C1A00; min
 .detail-row span:first-child { color: #7A5C3A; }
 .items-box { background: #f9f5ee; border-radius: 4px; padding: 14px; margin-bottom: 20px; font-size: 0.85rem; line-height: 1.9; color: #2C1A00; white-space: pre-wrap; font-family: 'Lato', sans-serif; }
 .confirm-btn { width: 100%; background: #2E6B3E; color: #fff; border: none; padding: 18px; font-size: 1rem; font-weight: 700; letter-spacing: 1.5px; text-transform: uppercase; cursor: pointer; border-radius: 4px; font-family: 'Lato', sans-serif; transition: background 0.2s; margin-bottom: 12px; }
+.login-input { width: 100%; padding: 13px 14px; margin-bottom: 12px; border: 1px solid #D4B896; border-radius: 4px; font-size: 1rem; font-family: 'Lato', sans-serif; }
 .confirm-btn:hover { background: #1A4A28; }
 .confirm-btn:disabled { background: #aaa; cursor: not-allowed; }
 .back-btn { width: 100%; background: transparent; color: #7A5C3A; border: 1px solid #D4B896; padding: 12px; font-size: 0.85rem; font-weight: 700; cursor: pointer; border-radius: 4px; font-family: 'Lato', sans-serif; }
@@ -78,7 +80,16 @@ body { font-family: 'Lato', sans-serif; background: #FDF6EC; color: #2C1A00; min
       <a class="sms-btn" id="sms-link" href="#">📱 Open Text Message</a>
     </div>
 
-    <button class="confirm-btn" id="confirm-btn">✅ Confirm Order & Notify Customer</button>
+    <!-- Owner login: shown until the owner is logged in on this phone -->
+    <div class="order-box" id="login-box">
+      <h3>Owner login</h3>
+      <input type="email" id="login-email" placeholder="Email" aria-label="Email" autocomplete="username" autocapitalize="none" class="login-input">
+      <input type="password" id="login-pw" placeholder="Password" aria-label="Password" autocomplete="current-password" class="login-input">
+      <button class="confirm-btn" id="login-btn" style="margin-bottom:0">Log in to confirm</button>
+      <div id="login-err" role="alert" style="color:#B03A2E;font-size:0.85rem;margin-top:10px"></div>
+    </div>
+
+    <button class="confirm-btn" id="confirm-btn" style="display:none">✅ Confirm Order & Notify Customer</button>
     <a href="https://mamaafricameals.github.io/mama-africa-meals" class="back-btn" style="display:block;text-align:center;text-decoration:none;margin-top:8px">← Back to Website</a>
   </div>
 
@@ -106,6 +117,37 @@ var fbConfig = {
 };
 var fbApp = firebase.initializeApp(fbConfig);
 var fbDB  = firebase.database();
+var fbAuth = firebase.auth();
+
+// Only the owner can confirm an order. Google checks the password, and the
+// database rules check the owner again when the order is saved.
+function showOwner(ok) {
+  document.getElementById("login-box").style.display = ok ? "none" : "block";
+  document.getElementById("confirm-btn").style.display = ok ? "block" : "none";
+}
+fbAuth.onAuthStateChanged(function(user) {
+  var err = document.getElementById("login-err");
+  if (!user) { showOwner(false); return; }
+  fbDB.ref("admins/" + user.uid).once("value").then(function(snap) { return snap.exists(); }, function() { return false; }).then(function(ok) {
+    showOwner(ok);
+    err.textContent = ok ? "" : "This account is not set up as the owner.";
+  });
+});
+function ownerLogin() {
+  var btn = document.getElementById("login-btn");
+  var pw = document.getElementById("login-pw");
+  var err = document.getElementById("login-err");
+  if (btn.disabled) return;
+  btn.disabled = true;
+  err.textContent = "";
+  fbAuth.signInWithEmailAndPassword(document.getElementById("login-email").value.trim(), pw.value).catch(function(e) {
+    err.textContent = e.code === "auth/too-many-requests" ? "Too many tries. Wait a few minutes, then try again."
+      : e.code === "auth/network-request-failed" ? "No internet connection. Try again."
+      : "Wrong email or password. Try again.";
+  }).then(function() { pw.value = ""; btn.disabled = false; });
+}
+document.getElementById("login-btn").addEventListener("click", ownerLogin);
+document.getElementById("login-pw").addEventListener("keydown", function(e) { if (e.key === "Enter") ownerLogin(); });
 
 var EJS_SVC    = "service_hka7e02";
 var EJS_CONFIRM = "template_u3racs7";
@@ -150,6 +192,20 @@ document.getElementById("confirm-btn").addEventListener("click", function() {
 
   var statusEl = document.getElementById("status-msg");
 
+  // Save the new status first. Links in emails sent before December 2026 have
+  // no order number, so for those only the message is sent.
+  var orderId = getParam("orderid");
+  var saved = /^order_[0-9]+$/.test(orderId) ? fbDB.ref("orders/" + orderId + "/status").set("confirmed") : Promise.resolve();
+  saved.then(sendConfirmation, function() {
+    btn.textContent = "✅ Confirm Order & Notify Customer";
+    btn.disabled = false;
+    statusEl.className = "status-msg err";
+    statusEl.textContent = "Not saved, and the customer was not notified. Please log in again.";
+    statusEl.style.display = "block";
+    fbAuth.signOut();
+  });
+
+  function sendConfirmation() {
   if (!custEmail) {
     // No email - just show success and remind to text
     statusEl.className = "status-msg ok";
@@ -160,11 +216,6 @@ document.getElementById("confirm-btn").addEventListener("click", function() {
   }
 
   emailjs.init(EJS_KEY);
-  // Update order status in Firebase
-  var orderIdParam = getParam("orderid");
-  if (orderIdParam && fbDB) {
-    fbDB.ref("orders/" + orderIdParam + "/status").set("confirmed");
-  }
 
   emailjs.send(EJS_SVC, EJS_CONFIRM, {
     customer_name:  custName,
@@ -182,6 +233,7 @@ document.getElementById("confirm-btn").addEventListener("click", function() {
     statusEl.textContent = "Email failed to send. Please text the customer directly. Error: " + JSON.stringify(err);
     statusEl.style.display = "block";
   });
+  }
 });
 
 function showSuccess(emailSent) {

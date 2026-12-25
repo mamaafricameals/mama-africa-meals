@@ -10,6 +10,7 @@
 <script src="https://cdn.jsdelivr.net/npm/@emailjs/browser@4/dist/email.min.js"></script>
 <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-database-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-auth-compat.js"></script>
 <style>
 :root {
   --gold: #C8922A;
@@ -733,17 +734,7 @@ footer strong { color: var(--gold-light); cursor: default; }
     <!-- OWNER PIN LOGIN -->
     <div style="margin-top:48px;padding-top:28px;border-top:1px solid rgba(200,146,42,0.15)">
       <p style="color:#3D2800;font-size:0.72rem;letter-spacing:2px;text-transform:uppercase;margin-bottom:14px;user-select:none">Owner Access</p>
-      <div style="display:flex;gap:10px;justify-content:center;margin-bottom:14px">
-        <input type="password" id="owner-pin" placeholder="Enter password" maxlength="20"
-          style="flex:1;max-width:220px;padding:13px 16px;background:rgba(255,255,255,0.07);border:1.5px solid rgba(200,146,42,0.3);border-radius:6px;color:#E8D5B0;font-size:1rem;font-family:Lato,sans-serif;text-align:center;outline:none;-webkit-appearance:none"
-          onfocus="this.style.borderColor='#C8922A'" onblur="this.style.borderColor='rgba(200,146,42,0.3)'">
-        <button id="owner-pin-btn"
-          style="padding:13px 20px;background:#C8922A;color:#1A0F00;border:none;border-radius:6px;font-weight:700;font-size:0.9rem;cursor:pointer;font-family:Lato,sans-serif;white-space:nowrap;-webkit-tap-highlight-color:transparent"
-          ontouchend="checkOwnerPin(event)" onclick="checkOwnerPin(event)">
-          Open
-        </button>
-      </div>
-      <div id="pin-error" style="color:#E85555;font-size:0.82rem;min-height:18px"></div>
+      <button id="owner-login-btn" type="button" style="padding:13px 24px;background:transparent;color:#C8922A;border:1.5px solid rgba(200,146,42,0.4);border-radius:6px;font-weight:700;font-size:0.9rem;cursor:pointer;font-family:Lato,sans-serif">Owner login</button>
     </div>
   </div>
 </div>
@@ -755,10 +746,12 @@ footer strong { color: var(--gold-light); cursor: default; }
     <div id="admin-login">
       <div class="admin-login">
         <h2>🔐 Admin Login</h2>
-        <p>Enter your password to manage the menu, prices and discounts.</p>
-        <input type="password" id="admin-pw" placeholder="Password">
+        <p>Log in to manage orders, the menu, prices and discounts.</p>
+        <input type="email" id="admin-email" placeholder="Email" aria-label="Email" autocomplete="username" autocapitalize="none" style="margin-bottom:12px">
+        <input type="password" id="admin-pw" placeholder="Password" aria-label="Password" autocomplete="current-password">
         <button class="admin-login-btn" id="login-btn">Login →</button>
-        <div class="login-err" id="login-err">❌ Wrong password. Try again.</div>
+        <div class="login-err" id="login-err" role="alert"></div>
+        <button type="button" id="forgot-btn" style="background:none;border:none;color:#C8A97A;font-size:0.85rem;text-decoration:underline;cursor:pointer;margin-top:16px;padding:8px 0;font-family:Lato,sans-serif">Forgot password?</button>
       </div>
     </div>
     <!-- Dashboard -->
@@ -783,6 +776,7 @@ footer strong { color: var(--gold-light); cursor: default; }
       <div class="a-panel" id="panel-notifs"></div>
       <div class="admin-footer">
         <span>⚡ Changes apply instantly to the menu.</span>
+        <button type="button" id="logout-btn" style="background:none;border:none;color:#C8A97A;font-size:0.85rem;text-decoration:underline;cursor:pointer;white-space:nowrap;padding:8px;font-family:Lato,sans-serif">Log out</button>
         <button class="admin-done-btn" id="done-btn">Done ✓</button>
       </div>
     </div>
@@ -798,7 +792,6 @@ var cardElement = null;
 // ============================================================
 // CONFIG
 // ============================================================
-var PASS = "REMOVED";
 var EJS_SVC  = "service_hka7e02";
 var EJS_TPL  = "template_wu2q11v";
 var EJS_KEY  = "u95v6QYexfOr-Jg5A";
@@ -813,7 +806,8 @@ var EJS_TPL_CONFIRM  = "template_u3racs7"; // Same receipt template reused for c
 var paymentMethod = "venmo";
 
 // ── FIREBASE CONFIG ──
-// Replace these with your real Firebase config values
+// These values are public by design. They only say which project to talk to.
+// What protects the data is the owner login plus database.rules.json.
 var firebaseConfig = {
   apiKey:            "AIzaSyAhJizHx-OBGVL-vXR7ITxoGSDQgiNMbwU",
   authDomain:        "mama-africa-meals-e5d3e.firebaseapp.com",
@@ -826,6 +820,7 @@ var firebaseConfig = {
 
 var firebaseApp = null;
 var firebaseDB  = null;
+var firebaseAuth = null;
 var storeRef    = null;
 
 function initFirebase() {
@@ -833,6 +828,7 @@ function initFirebase() {
     firebaseApp = firebase.initializeApp(firebaseConfig);
     firebaseDB  = firebase.database();
     storeRef    = firebaseDB.ref("store_status");
+    firebaseAuth = firebase.auth();
 
     // Listen for real-time changes — updates ALL phones instantly
     storeRef.on("value", function(snapshot) {
@@ -893,11 +889,7 @@ function setStoreStatus(isOpen, reason) {
     if (submitBtn) { submitBtn.disabled = true; submitBtn.textContent = "We are currently closed"; }
   }
 
-  // Save to Firebase so ALL phones update instantly
-  if (storeRef) {
-    storeRef.set({ open: isOpen, reason: reason || "" });
-  }
-  // Also save locally as backup
+  // Save on this phone as backup
   localStorage.setItem("mama_store_open", isOpen ? "1" : "0");
   localStorage.setItem("mama_store_reason", reason || "");
 }
@@ -1392,6 +1384,8 @@ function submitOrder() {
   btn.textContent = "Placing order...";
   btn.disabled = true;
 
+  var orderId = "order_" + Date.now();
+
   // Build confirm link - opens confirmation page with customer details
   var confirmParams = "name=" + encodeURIComponent(name) +
     "&phone=" + encodeURIComponent(phone) +
@@ -1403,7 +1397,6 @@ function submitOrder() {
   var confirmLink = "https://mamaafricameals.github.io/mama-africa-meals/confirm.html?" + confirmParams;
 
   // Save order to Firebase
-  var orderId = "order_" + Date.now();
   var orderData = {
     id:      orderId,
     name:    name,
@@ -1476,27 +1469,31 @@ function submitOrder() {
 // ============================================================
 // ADMIN
 // ============================================================
-function checkOwnerPin(e) {
-  if (e) { e.preventDefault(); e.stopPropagation(); }
-  var pin = document.getElementById("owner-pin");
-  var errEl = document.getElementById("pin-error");
-  if (!pin) return;
-  if (pin.value === PASS) {
-    pin.value = "";
-    errEl.textContent = "";
-    // Open admin directly to store tab
-    openAdminDirect();
-  } else {
-    errEl.textContent = "Wrong password. Try again.";
-    pin.value = "";
-    setTimeout(function(){ errEl.textContent = ""; }, 2000);
-  }
+// The password is checked by Google (Firebase Authentication), never by this
+// page. Never put a password in this file: everyone can read it.
+// Being the owner means having an entry under "admins" in the database, and
+// database.rules.json enforces that on the server for every read and write.
+function isOwner(user) {
+  return firebaseDB.ref("admins/" + user.uid).once("value").then(function(snap) { return snap.exists(); });
 }
 
-function openAdminDirect() {
-  // Open admin dashboard directly, skipping login screen
-  document.getElementById("admin-overlay").style.zIndex = "999999";
-  document.getElementById("admin-overlay").classList.add("open");
+function loginError(err) {
+  var code = (err && err.code) || "";
+  if (code === "auth/too-many-requests") return "Too many tries. Wait a few minutes, then try again.";
+  if (code === "auth/network-request-failed") return "No internet connection. Try again.";
+  if (code === "auth/operation-not-allowed" || code === "auth/configuration-not-found") return "Login is not set up yet in Firebase.";
+  if (code === "not-owner") return "This account is not set up as the owner.";
+  return "Wrong email or password. Try again.";
+}
+
+function showLoginMessage(text, good) {
+  var el = document.getElementById("login-err");
+  el.textContent = text;
+  el.style.color = good ? "#4ADE80" : "";
+  el.style.display = text ? "block" : "none";
+}
+
+function showAdminDash() {
   document.getElementById("admin-login").style.display = "none";
   document.getElementById("admin-dash").style.display = "block";
   buildStorePanel();
@@ -1505,23 +1502,72 @@ function openAdminDirect() {
   buildPricesPanel();
   buildDiscountsPanel();
   buildNotifsPanel();
-  // Switch to store tab
-  var tabs = document.querySelectorAll(".a-tab");
-  var panels = document.querySelectorAll(".a-panel");
-  for (var i = 0; i < tabs.length; i++) tabs[i].classList.remove("active");
-  for (var i = 0; i < panels.length; i++) panels[i].classList.remove("active");
-  document.querySelector(".a-tab[data-panel='store']").classList.add("active");
-  document.getElementById("panel-store").classList.add("active");
+  document.querySelector(".a-tab[data-panel='store']").click();
+}
+
+function showAdminLogin() {
+  document.getElementById("admin-login").style.display = "block";
+  document.getElementById("admin-dash").style.display = "none";
+  document.getElementById("admin-pw").value = "";
+  showLoginMessage("");
 }
 
 function openAdmin() {
   document.getElementById("admin-overlay").style.zIndex = "999999";
   document.getElementById("admin-overlay").classList.add("open");
-  document.getElementById("admin-login").style.display = "block";
-  document.getElementById("admin-dash").style.display = "none";
-  document.getElementById("admin-pw").value = "";
-  document.getElementById("login-err").style.display = "none";
-  setTimeout(function() { document.getElementById("admin-pw").focus(); }, 150);
+  showAdminLogin();
+  var user = firebaseAuth && firebaseAuth.currentUser;
+  if (user) {
+    isOwner(user).then(function(ok) { if (ok) showAdminDash(); }).catch(function() {});
+  } else {
+    setTimeout(function() { document.getElementById("admin-email").focus(); }, 150);
+  }
+}
+
+function checkLogin() {
+  var btn = document.getElementById("login-btn");
+  var pw  = document.getElementById("admin-pw");
+  var email = document.getElementById("admin-email").value.trim();
+  if (btn.disabled) return;
+  if (!firebaseAuth) { showLoginMessage("Could not connect. Reload the page and try again."); return; }
+  if (!email || !pw.value) { showLoginMessage("Enter your email and password."); return; }
+  btn.disabled = true;
+  btn.textContent = "Checking...";
+  showLoginMessage("");
+  firebaseAuth.signInWithEmailAndPassword(email, pw.value).then(function(cred) {
+    return isOwner(cred.user).catch(function() { return false; });
+  }).then(function(ok) {
+    if (ok) { showAdminDash(); return; }
+    return firebaseAuth.signOut().then(function() { throw { code: "not-owner" }; });
+  }).catch(function(err) {
+    showLoginMessage(loginError(err));
+  }).then(function() {
+    pw.value = "";
+    btn.disabled = false;
+    btn.textContent = "Login →";
+  });
+}
+
+function forgotPassword() {
+  var email = document.getElementById("admin-email").value.trim();
+  if (!email) { showLoginMessage("Type your email above first."); return; }
+  if (!firebaseAuth) { showLoginMessage("Could not connect. Reload the page and try again."); return; }
+  firebaseAuth.sendPasswordResetEmail(email).catch(function(err) {
+    if (err.code !== "auth/user-not-found") throw err;
+  }).then(function() {
+    showLoginMessage("If that is the owner email, a reset link is on its way.", true);
+  }).catch(function() {
+    showLoginMessage("Could not send the reset email. Try again later.");
+  });
+}
+
+function logoutAdmin() {
+  firebaseDB.ref("orders").off();
+  document.getElementById("panel-orders").innerHTML = "";
+  firebaseAuth.signOut();
+  showAdminLogin();
+  closeAdmin();
+  showToast("You are logged out.");
 }
 
 function closeAdmin() {
@@ -1532,21 +1578,6 @@ function closeAdmin() {
     document.body.style.position = "fixed";
     document.body.style.width = "100%";
     document.body.style.top = "0";
-  }
-}
-
-function checkLogin() {
-  if (document.getElementById("admin-pw").value === PASS) {
-    document.getElementById("admin-login").style.display = "none";
-    document.getElementById("admin-dash").style.display = "block";
-    buildStorePanel();
-    buildOrdersPanel();
-    buildMenuPanel();
-    buildPricesPanel();
-    buildDiscountsPanel();
-    buildNotifsPanel();
-  } else {
-    document.getElementById("login-err").style.display = "block";
   }
 }
 
@@ -1639,14 +1670,18 @@ function buildStorePanel() {
   switchInput.addEventListener("change", function() {
     var isOpen = this.checked;
     var reason = document.getElementById("store-reason-input").value.trim();
-    // Write to Firebase - updates ALL customer phones instantly
-    if (storeRef) {
-      storeRef.set({ open: isOpen, reason: reason });
-    }
-    setStoreStatus(isOpen, reason);
-    statusLabel.textContent = isOpen ? "🟢 OPEN — Accepting Orders" : "🔴 CLOSED — Not Accepting Orders";
-    statusLabel.className = "store-status-label " + (isOpen ? "open" : "closed");
-    showToast(isOpen ? "✅ Store is now OPEN!" : "🔴 Store is now CLOSED.");
+    if (!storeRef) { this.checked = !isOpen; showToast("Not saved. No connection."); return; }
+    // Write to Firebase - updates ALL customer phones instantly.
+    // The database refuses this unless the owner is logged in.
+    switchInput.disabled = true;
+    storeRef.set({ open: isOpen, reason: reason }).then(function() {
+      setStoreStatus(isOpen, reason);
+      buildStorePanel();
+      showToast(isOpen ? "✅ Store is now OPEN!" : "🔴 Store is now CLOSED.");
+    }).catch(function() {
+      buildStorePanel();
+      showToast("Not saved. Please log in again.");
+    });
   });
 
   switchLabel.appendChild(switchInput);
@@ -1802,6 +1837,7 @@ function buildOrdersPanel() {
 
   var currentFilter = "all";
 
+  firebaseDB.ref("orders").off(); // one live list, not one per visit
   firebaseDB.ref("orders").orderByChild("created").limitToLast(50).on("value", function(snapshot) {
     var orders = [];
     snapshot.forEach(function(child) { orders.push(child.val()); });
@@ -1813,6 +1849,8 @@ function buildOrdersPanel() {
         renderOrdersList(o, currentFilter, panel, function(f2){ currentFilter = f2; });
       });
     });
+  }, function() {
+    panel.innerHTML = "<div class='orders-empty'>Orders could not be loaded. Please log out and log in again.</div>";
   });
 }
 
@@ -2001,9 +2039,10 @@ function updateOrderStatus(orderId, newStatus, deliveryFee, orderData) {
 
   var updates = { status: newStatus };
   if (deliveryFee && deliveryFee > 0) updates.deliveryFee = deliveryFee;
-  firebaseDB.ref("orders/" + orderId).update(updates);
-
-  firebaseDB.ref("orders/" + orderId).once("value", function(snap) {
+  // Email the customer only after the database has accepted the change
+  firebaseDB.ref("orders/" + orderId).update(updates).then(function() {
+    return firebaseDB.ref("orders/" + orderId).once("value");
+  }).then(function(snap) {
     var order = snap.val();
     if (!order) { showToast("Order " + newStatus); return; }
 
@@ -2068,6 +2107,8 @@ function updateOrderStatus(orderId, newStatus, deliveryFee, orderData) {
     if (!order.email) {
       showToast("Order " + newStatus + ". No email on file - text customer!");
     }
+  }).catch(function() {
+    showToast("Not saved. Please log in again.");
   });
 }
 
@@ -2691,15 +2732,12 @@ document.addEventListener("DOMContentLoaded", function() {
     document.getElementById("qr-venmo-info").style.display = "none";
   });
 
-  // PIN input Enter key
-  var ownerPinEl = document.getElementById("owner-pin");
-  if (ownerPinEl) {
-    ownerPinEl.addEventListener("keydown", function(e) {
-      if (e.key === "Enter") checkOwnerPin(e);
-    });
-  }
-
-  // Owner access via PIN on closed screen (see checkOwnerPin function)
+  document.getElementById("admin-email").addEventListener("keydown", function(e) {
+    if (e.key === "Enter") document.getElementById("admin-pw").focus();
+  });
+  document.getElementById("forgot-btn").addEventListener("click", forgotPassword);
+  document.getElementById("logout-btn").addEventListener("click", logoutAdmin);
+  document.getElementById("owner-login-btn").addEventListener("click", openAdmin);
 
   // Secret admin access — keyboard
   document.addEventListener("keydown", function(e) {
